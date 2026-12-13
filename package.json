@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-subagents-inspector",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -15,7 +15,8 @@
     "antigravity",
     "opencode",
     "claude-code",
-    "codex"
+    "codex",
+    "omp"
   ],
   "engines": {
     "bb": ">=0.50",

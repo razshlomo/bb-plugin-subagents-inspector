@@ -63,6 +63,7 @@ function mapProviderToHostKind(providerId: string | null): HostProviderKind | nu
   if (providerId === "acp-kimi-code" || providerId === "kimi-code") {
     return "kimi-code";
   }
+  if (providerId === "acp-omp" || providerId === "omp") return "omp";
   return null;
 }
 
@@ -461,9 +462,9 @@ export default async function plugin(bb: BbPluginApi) {
   // Invalidate RPC queries and notify interested clients when BB thread events advance
   bb.events.on("experimental_thread.events", ({ thread }) => {
     notifyThreadChanged(thread.id);
-    // If this thread has an active host watch (e.g. agy just spawned a new subagent), refresh watch dirs
+    // If this thread has an active host watch (e.g. agy/omp just spawned a new subagent), refresh watch dirs
     const watched = watchedThreads.get(thread.id);
-    if (watched && watched.providerKind === "agy") {
+    if (watched && (watched.providerKind === "agy" || watched.providerKind === "omp")) {
       void hostClient
         .call(
           "watchHostThread",

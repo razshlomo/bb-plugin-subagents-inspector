@@ -22,6 +22,7 @@ A BB plugin that surfaces live subagents, workflow runs, reasoning traces (`Thin
 | **Antigravity (`acp-antigravity`, `agy`)** | Host worker watches `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`, `messages/*.json`, and `run_workflow` task logs (with drill-down into workflow workers; async `run_command` excluded) |
 | **OpenCode (`acp-opencode`)** | Host worker reads `~/.local/share/opencode/opencode.db` read-only via Node's built-in `node:sqlite` (zero native C++ dependencies) for `session_v2`/`session` child trees and `session_part` reasoning/tools/text |
 | **Kimi Code (`acp-kimi-code`)** | Extensible host adapter probing `KIMI_CODE_HOME`, `~/.kimi-code`, and `~/.kimi` session subagent logs |
+| **omp / oh-my-pi (`acp-omp`)** | Host worker reads `task`-tool subagent transcripts under `~/.omp/agent/sessions` (or `PI_CODING_AGENT_SESSION_DIR` / `PI_CODING_AGENT_DIR`), including nested subagents, live progress, aborts, prompts, thinking, tool calls and `.md` final outputs |
 
 Works across both the primary BB server and enrolled remote hosts via BB's `bb.host` daemon worker.
 

@@ -22,6 +22,11 @@ import {
   getOpenCodeSubagentDetail,
   listOpenCodeSubagents,
 } from "./src/adapters/host-opencode.js";
+import {
+  getOmpSubagentDetail,
+  isOmpSessionChange,
+  listOmpSubagents,
+} from "./src/adapters/host-omp.js";
 
 const DEFAULT_WATCH_TTL_MS = 90_000;
 
@@ -93,6 +98,10 @@ async function collectWatchPaths(
     const res = await listOpenCodeSubagents(providerThreadId);
     return res.watchPaths;
   }
+  if (providerKind === "omp") {
+    const res = await listOmpSubagents(providerThreadId);
+    return res.watchPaths;
+  }
   const res = await listKimiSubagents(providerThreadId, {
     parentThreadActive: true,
   });
@@ -101,6 +110,7 @@ async function collectWatchPaths(
 
 function shouldEmitWatchEvent(
   providerKind: HostProviderKind,
+  providerThreadId: string,
   event: ExperimentalHostWatchEvent,
 ): boolean {
   if (event.kind === "watch-error") return false;
@@ -109,6 +119,10 @@ function shouldEmitWatchEvent(
     return event.changes.some((c) =>
       basename(c.path).startsWith("opencode.db"),
     );
+  }
+  if (providerKind === "omp") {
+    // The watched directory holds every omp session of the project.
+    return event.changes.some((c) => isOmpSessionChange(c.path, providerThreadId));
   }
   return event.changes.length > 0;
 }
@@ -141,6 +155,16 @@ export default experimental_defineHostEntry({
           warning: res.warning,
         };
       }
+      if (providerKind === "omp") {
+        const res = await listOmpSubagents(providerThreadId, {
+          parentThreadActive,
+        });
+        return {
+          summaries: res.summaries,
+          truncated: res.truncated,
+          warning: res.warning,
+        };
+      }
       const res = await listKimiSubagents(providerThreadId, {
         parentThreadActive,
       });
@@ -166,6 +190,11 @@ export default experimental_defineHostEntry({
       }
       if (providerKind === "opencode") {
         return getOpenCodeSubagentDetail(providerThreadId, subagentId);
+      }
+      if (providerKind === "omp") {
+        return getOmpSubagentDetail(providerThreadId, subagentId, {
+          parentThreadActive,
+        });
       }
       const detail = await getKimiSubagentDetail(providerThreadId, subagentId, {
         parentThreadActive,
@@ -224,7 +253,10 @@ export default experimental_defineHostEntry({
               maxWaitMs: 1500,
             },
             async (event) => {
-              if (hostDisposed || !shouldEmitWatchEvent(providerKind, event)) {
+              if (
+                hostDisposed ||
+                !shouldEmitWatchEvent(providerKind, providerThreadId, event)
+              ) {
                 return;
               }
               try {

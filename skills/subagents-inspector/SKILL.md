@@ -31,4 +31,5 @@ bb plugin rpc call subagents-inspector getSubagentDetail --input-file <(printf '
 - **Antigravity (`acp-antigravity` & `agy`):** Reads `~/.gemini/antigravity-cli/brain/<providerThreadId>/.system_generated/` on the thread's host (`invoke_subagent` transcripts + `run_workflow` task logs and worker transcripts). Ignores async `run_command` logs.
 - **OpenCode (`acp-opencode`):** Reads `~/.local/share/opencode/opencode.db` read-only via Node's built-in `node:sqlite`.
 - **Kimi Code (`acp-kimi-code`):** Probes `KIMI_CODE_HOME`, `~/.kimi-code`, and `~/.kimi` session subagent logs.
+- **omp (`acp-omp`):** Reads `<sessions>/<cwd>/<iso>_<session-uuid>/<Name>.jsonl` (nested: `<Name>/<Name>.<Child>.jsonl`) and `<Name>.md` under `PI_CODING_AGENT_SESSION_DIR`, `$PI_CODING_AGENT_DIR/sessions`, or `~/.omp/agent/sessions`. Status comes from the parent's `task` progress (`completed`, `aborted`, …), falling back to the child's `session_exit`.
 - Read-only inspection only; does not kill or message subagents, and does not duplicate BB's native `Child threads` (`bb thread spawn`).

@@ -13,6 +13,7 @@ See every subagent and workflow worker an agent spawns without digging through c
 - **Antigravity (`acp-antigravity` & `agy`):** Uses a lightweight host worker on the thread's machine to watch local `transcript.jsonl`, completion messages, and `run_workflow` task logs with full worker drill-down.
 - **OpenCode (`acp-opencode`):** Reads `~/.local/share/opencode/opencode.db` read-only via Node's built-in `node:sqlite` (no native binary build required) for child session trees, reasoning traces, and tool calls.
 - **Kimi Code (`acp-kimi-code`):** Probes local Kimi session subagent logs on the thread's host.
+- **omp (`acp-omp`):** Reads omp's `task` subagent transcripts (nested up to depth 3) from `~/.omp/agent/sessions` on the thread's host, with live status, aborts, thinking, tool calls, and final outputs.
 
 ## Settings & notes
 
