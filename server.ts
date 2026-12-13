@@ -1,9 +1,11 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import {
   hostContract,
+  hostKindForProvider,
   hostSignals,
   serverRpcContract,
   type HostProviderKind,
+  type RunningSubagentsRow,
 } from "./contract.js";
 import {
   extractProviderThreadId,
@@ -48,23 +50,6 @@ interface WatchedThreadRecord {
   providerKind: HostProviderKind;
   providerThreadId: string;
   viewers: Map<string, ReturnType<typeof setTimeout>>;
-}
-
-function mapProviderToHostKind(providerId: string | null): HostProviderKind | null {
-  if (!providerId) return null;
-  if (
-    providerId === "agy" ||
-    providerId === "acp-antigravity" ||
-    providerId === "antigravity"
-  ) {
-    return "agy";
-  }
-  if (providerId === "acp-opencode" || providerId === "opencode") return "opencode";
-  if (providerId === "acp-kimi-code" || providerId === "kimi-code") {
-    return "kimi-code";
-  }
-  if (providerId === "acp-omp" || providerId === "omp") return "omp";
-  return null;
 }
 
 function normalizeEventRows(raw: unknown): RawBbThreadEvent[] {
@@ -301,7 +286,7 @@ export default async function plugin(bb: BbPluginApi) {
       status?: string | null;
     };
     const providerId = thread.providerId ?? null;
-    const hostKind = mapProviderToHostKind(providerId);
+    const hostKind = hostKindForProvider(providerId);
     const parentActive = thread.status === "active";
 
     const [eventEntry, hostId] = await Promise.all([
@@ -319,42 +304,111 @@ export default async function plugin(bb: BbPluginApi) {
     };
   }
 
-  bb.rpc.register(serverRpcContract, {
-    listSubagents: async ({ threadId }, ctx) => {
-      const info = await resolveThreadContext(threadId);
-      const bbReduced = reduceBbEventsToSubagents(info.events);
+  async function computeSubagentList(threadId: string, signal: AbortSignal) {
+    const info = await resolveThreadContext(threadId);
+    const bbReduced = reduceBbEventsToSubagents(info.events);
 
-      let hostSummaries: SubagentSummary[] = [];
-      let hostTruncated = false;
-      let hostWarning: string | null = null;
+    let hostSummaries: SubagentSummary[] = [];
+    let hostTruncated = false;
+    let hostWarning: string | null = null;
 
-      if (info.hostKind && info.hostId && info.providerThreadId) {
-        try {
-          const hostRes = await hostClient.call(
-            "listHostSubagents",
-            {
-              providerKind: info.hostKind,
-              providerThreadId: info.providerThreadId,
-              parentThreadActive: info.parentActive,
-            },
-            { hostId: info.hostId, signal: ctx.experimental_signal },
-          );
-          hostSummaries = hostRes.summaries;
-          hostTruncated = hostRes.truncated;
-          hostWarning = hostRes.warning;
-        } catch (err) {
-          hostWarning = `Host data unavailable: ${err instanceof Error ? err.message : String(err)}`;
-        }
+    if (info.hostKind && info.hostId && info.providerThreadId) {
+      try {
+        const hostRes = await hostClient.call(
+          "listHostSubagents",
+          {
+            providerKind: info.hostKind,
+            providerThreadId: info.providerThreadId,
+            parentThreadActive: info.parentActive,
+          },
+          { hostId: info.hostId, signal },
+        );
+        hostSummaries = hostRes.summaries;
+        hostTruncated = hostRes.truncated;
+        hostWarning = hostRes.warning;
+      } catch (err) {
+        hostWarning = `Host data unavailable: ${err instanceof Error ? err.message : String(err)}`;
       }
+    }
 
-      const merged = mergeSummaries(bbReduced.summaries, hostSummaries);
-      return {
-        threadId,
-        providerId: info.providerId,
-        subagents: merged.subagents,
-        truncated: bbReduced.truncated || hostTruncated || merged.truncated,
-        hostWarning,
+    const merged = mergeSummaries(bbReduced.summaries, hostSummaries);
+    return {
+      threadId,
+      providerId: info.providerId,
+      subagents: merged.subagents,
+      truncated: bbReduced.truncated || hostTruncated || merged.truncated,
+      hostWarning,
+    };
+  }
+
+  /**
+   * The badge needs only the provider session id, not the whole event log, so
+   * host-backed threads read just their `thread/identity` event (cached: it
+   * never changes for a thread).
+   */
+  const providerThreadIdCache = new Map<string, string>();
+  async function lookupProviderThreadId(threadId: string): Promise<string | null> {
+    const cached = providerThreadIdCache.get(threadId) ?? eventCache.get(threadId)?.providerThreadId;
+    if (cached) return cached;
+    const raw = await bb.sdk.threads.events.list({
+      threadId,
+      limit: "1",
+      order: "asc",
+      types: ["thread/identity"],
+    });
+    const id = extractProviderThreadId(normalizeEventRows(raw));
+    if (id) providerThreadIdCache.set(threadId, id);
+    return id;
+  }
+
+  async function countRunningSubagents(threadId: string, signal: AbortSignal): Promise<RunningSubagentsRow> {
+    const thread = (await bb.sdk.threads.get({ threadId })) as {
+      providerId?: string | null;
+      environmentId?: string | null;
+      status?: string | null;
+    };
+    const parentActive = thread.status === "active";
+    const hostKind = hostKindForProvider(thread.providerId ?? null);
+    let subagents: SubagentSummary[];
+    if (hostKind) {
+      const [providerThreadId, hostId] = await Promise.all([
+        lookupProviderThreadId(threadId),
+        resolveHostId(thread.environmentId ?? null),
+      ]);
+      if (!providerThreadId || !hostId) return { running: 0, titles: [] };
+      const res = await hostClient.call(
+        "listHostSubagents",
+        { providerKind: hostKind, providerThreadId, parentThreadActive: parentActive },
+        { hostId, signal },
+      );
+      subagents = res.summaries;
+    } else if (parentActive) {
+      // Native subagents are delegations inside a running turn.
+      subagents = (await computeSubagentList(threadId, signal)).subagents;
+    } else {
+      return { running: 0, titles: [] };
+    }
+    const titles = subagents.filter((s) => s.status === "running").map((s) => s.title);
+    return { running: titles.length, titles: titles.slice(0, 10) };
+  }
+
+  bb.rpc.register(serverRpcContract, {
+    listSubagents: async ({ threadId }, ctx) => computeSubagentList(threadId, ctx.experimental_signal),
+
+    runningSubagents: async ({ keys }, ctx) => {
+      const out: Record<string, RunningSubagentsRow> = {};
+      const queue = [...new Set(keys)];
+      const worker = async () => {
+        for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
+          try {
+            out[key] = await countRunningSubagents(key, ctx.experimental_signal);
+          } catch {
+            out[key] = { running: 0, titles: [] };
+          }
+        }
       };
+      await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+      return out;
     },
 
     getSubagentDetail: async ({ threadId, subagentId }, ctx) => {
@@ -509,6 +563,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.events.on("thread.deleted", ({ thread }) => {
     eventCache.delete(thread.id);
+    providerThreadIdCache.delete(thread.id);
     const rec = watchedThreads.get(thread.id);
     if (rec) {
       for (const timer of rec.viewers.values()) clearTimeout(timer);
@@ -532,6 +587,7 @@ export default async function plugin(bb: BbPluginApi) {
     watchedThreads.clear();
     viewerGenerations.clear();
     eventCache.clear();
+    providerThreadIdCache.clear();
     inflightEventLoads.clear();
     hostIdByEnvCache.clear();
     await Promise.allSettled(

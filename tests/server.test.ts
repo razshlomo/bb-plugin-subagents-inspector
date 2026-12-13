@@ -420,3 +420,96 @@ describe("server.ts orchestrator", () => {
     }
   });
 });
+
+describe("runningSubagents (sidebar badge)", () => {
+  function summary(id: string, status: "running" | "completed") {
+    return {
+      id,
+      parentId: null,
+      source: "omp" as const,
+      kind: "subagent" as const,
+      title: id,
+      subagentType: "task",
+      model: null,
+      status,
+      startedAt: "2026-12-13T10:00:00.000Z",
+      finishedAt: null,
+      durationMs: null,
+      stepCount: 1,
+      toolCallCount: 0,
+      childCount: 0,
+      runningChildCount: 0,
+      latestActivity: null,
+      tokens: null,
+    };
+  }
+
+  it("counts running host subagents of idle threads and skips idle native threads", async () => {
+    const threads: Record<string, ReturnType<typeof makeThreadResponse>> = {
+      thr_omp: makeThreadResponse({ id: "thr_omp", providerId: "acp-omp", environmentId: "env_1", status: "idle" }),
+      thr_codex: makeThreadResponse({ id: "thr_codex", providerId: "codex", environmentId: "env_1", status: "idle" }),
+    };
+    const eventTypeRequests: unknown[] = [];
+    const hostCalls: unknown[] = [];
+    const { bb, harness } = createFakePluginHost({
+      pluginId: "subagents-inspector",
+      sdk: {
+        threads: {
+          get: async ({ threadId }: { threadId: string }) => threads[threadId]!,
+          events: {
+            list: async (args: { types?: readonly string[] }) => {
+              eventTypeRequests.push(args.types);
+              return [
+                {
+                  id: "ev_1",
+                  scope: { kind: "thread" },
+                  threadId: "thr_omp",
+                  seq: 1,
+                  type: "thread/identity",
+                  createdAt: 1796000000000,
+                  data: { providerThreadId: "01a2701a-2e04-77f2-a367-b3a9e61531f4" },
+                },
+              ];
+            },
+          },
+        },
+        environments: { get: async () => ({ id: "env_1", hostId: "host_1" }) },
+      },
+      experimental_callHostRpc: async ({ method, input }) => {
+        hostCalls.push({ method, input });
+        return {
+          summaries: [summary("Alpha", "running"), summary("Beta", "completed"), summary("Gamma", "running")],
+          truncated: false,
+          warning: null,
+        };
+      },
+    });
+
+    await plugin(bb);
+    try {
+      const result = await harness.behavior.callRpc("runningSubagents", { keys: ["thr_omp", "thr_codex"] });
+      expect(result).toEqual({
+        thr_omp: { running: 2, titles: ["Alpha", "Gamma"] },
+        thr_codex: { running: 0, titles: [] },
+      });
+      // Only the identity event is read, never the full event log.
+      expect(eventTypeRequests).toEqual([["thread/identity"]]);
+      expect(hostCalls).toEqual([
+        {
+          method: "listHostSubagents",
+          input: {
+            providerKind: "omp",
+            providerThreadId: "01a2701a-2e04-77f2-a367-b3a9e61531f4",
+            parentThreadActive: false,
+          },
+        },
+      ]);
+
+      // The provider session id is cached per thread.
+      await harness.behavior.callRpc("runningSubagents", { keys: ["thr_omp"] });
+      expect(eventTypeRequests).toHaveLength(1);
+    } finally {
+      await harness.lifecycle.dispose();
+    }
+  });
+});

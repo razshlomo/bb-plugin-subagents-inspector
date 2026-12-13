@@ -13,6 +13,34 @@ import {
 export const hostProviderKindSchema = z.enum(["agy", "opencode", "kimi-code", "omp"]);
 export type HostProviderKind = z.infer<typeof hostProviderKindSchema>;
 
+/** bb provider ids whose subagents live in host-side files, by adapter. */
+const HOST_KIND_BY_PROVIDER: Readonly<Record<string, HostProviderKind>> = {
+  agy: "agy",
+  "acp-antigravity": "agy",
+  antigravity: "agy",
+  "acp-opencode": "opencode",
+  opencode: "opencode",
+  "acp-kimi-code": "kimi-code",
+  "kimi-code": "kimi-code",
+  "acp-omp": "omp",
+  omp: "omp",
+};
+
+export function hostKindForProvider(providerId: string | null): HostProviderKind | null {
+  return providerId !== null && Object.hasOwn(HOST_KIND_BY_PROVIDER, providerId)
+    ? HOST_KIND_BY_PROVIDER[providerId]!
+    : null;
+}
+
+export const runningSubagentsRowSchema = z
+  .object({
+    running: z.number().int().nonnegative(),
+    /** Titles of the running subagents, for the badge tooltip. */
+    titles: z.array(z.string()),
+  })
+  .strict();
+export type RunningSubagentsRow = z.infer<typeof runningSubagentsRowSchema>;
+
 export const hostListOutputSchema = z
   .object({
     summaries: z.array(subagentSummarySchema),
@@ -111,6 +139,12 @@ export const serverRpcContract = defineRpcContract({
       })
       .strict(),
     output: z.object({ ok: z.boolean() }).strict(),
+  },
+  /** Sidebar badge: running top-level subagents per thread id. */
+  runningSubagents: {
+    input: z.object({ keys: z.array(z.string().min(1)).max(1000) }).strict(),
+    output: z.record(z.string(), runningSubagentsRowSchema),
+    keyTags: (key) => [`subagents:${key}`],
   },
 });
 

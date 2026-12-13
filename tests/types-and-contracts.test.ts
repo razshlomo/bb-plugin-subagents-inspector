@@ -142,6 +142,7 @@ describe("src/types.ts helpers & bounds", () => {
     expect(Object.keys(serverRpcContract).sort()).toEqual([
       "getSubagentDetail",
       "listSubagents",
+      "runningSubagents",
       "setThreadWatch",
     ]);
   });

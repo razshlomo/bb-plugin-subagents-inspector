@@ -3,6 +3,10 @@ import {
   experimental_THREAD_INFO_SECTION_GROUPS,
 } from "@get-bb/plugin-sdk/app";
 import { validateSubagentTabTarget } from "./src/components/format.js";
+import {
+  RunningSubagentsBadge,
+  useRunningSubagents,
+} from "./src/components/RunningSubagentsBadge.js";
 import { SubagentsContextCard } from "./src/components/SubagentsContextCard.js";
 import { SubagentsInfoSection } from "./src/components/SubagentsInfoSection.js";
 import { SubagentsPanelTab } from "./src/components/SubagentsPanelTab.js";
@@ -15,6 +19,13 @@ function useSubagentsTabVisible({ threadId }: { threadId: string }): boolean {
 }
 
 export default definePluginApp((app) => {
+  app.slots.experimental_threadRowMetadata({
+    id: "running-subagents",
+    order: 30,
+    useData: useRunningSubagents,
+    component: RunningSubagentsBadge,
+  });
+
   app.slots.experimental_threadInfoSection({
     id: "subagents",
     group: experimental_THREAD_INFO_SECTION_GROUPS.related,
